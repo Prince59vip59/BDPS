@@ -1,0 +1,72 @@
+name: Generate APK integrity manifest
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: Android version code
+        required: true
+        type: string
+      apk_url:
+        description: URL of the APK to verify
+        required: true
+        type: string
+      min_supported_version:
+        description: Minimum supported Android version code
+        required: false
+        type: string
+      telegram_channel:
+        description: Telegram channel URL
+        required: false
+        default: https://t.me/BADTEAMBACK
+        type: string
+      ban_message:
+        description: Message shown when integrity verification fails
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download APK
+        env:
+          APK_URL: ${{ inputs.apk_url }}
+        run: curl -fsSL --retry 3 "$APK_URL" -o release.apk
+
+      - name: Generate manifests
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+          MIN_SUPPORTED_VERSION: ${{ inputs.min_supported_version }}
+          TELEGRAM_CHANNEL: ${{ inputs.telegram_channel }}
+          BAN_MESSAGE: ${{ inputs.ban_message }}
+        run: python3 scripts/build_manifest.py release.apk
+
+      - name: Validate manifests
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          test -s "manifests/v${VERSION_CODE}.json"
+          test -s manifests/latest.json
+          python3 -m json.tool "manifests/v${VERSION_CODE}.json" >/dev/null
+          python3 -m json.tool manifests/latest.json >/dev/null
+
+      - name: Commit and push manifests
+        run: |
+          git config user.name "Prince59vip59"
+          git config user.email "Prince59vip59@users.noreply.github.com"
+          git add manifests/
+          if git diff --cached --quiet; then
+            echo "No manifest changes to commit."
+            exit 0
+          fi
+          git commit -m "Update APK integrity manifest"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
